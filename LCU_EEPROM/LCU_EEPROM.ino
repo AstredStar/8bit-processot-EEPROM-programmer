@@ -28,7 +28,7 @@
 #define SETBIT 0b00010000000
 
 struct ONZflags {
-    bool of;
+    bool carry;
     bool neg;
     bool zero;
 };
@@ -164,17 +164,31 @@ void test_microinstructions(){
   }
 }
 
-void encode_intruction(int address, uint16_t micros[8]){
+void overwrite_intruction(int address, uint16_t micros[8]){
   for(int i=0; i<8;i++){
     writeEEPROM( address+i, (micros[i])>>8);
     writeEEPROM( address+i+128, (micros[i]));
   }
   return;
 }
+void encode_intruction(int address, uint16_t micros[8]){
+  int a;
+  byte m;
+  for(int i=0; i<8;i++){
+    a = address+i;
+    m = (micros[i])>>8;
+    if (readEEPROM(a)!=m) {writeEEPROM(a,m);}
+
+    a = address+i+128;
+    m = (micros[i]);
+    if (readEEPROM(a)!=m) {writeEEPROM(a,m);}
+  }
+  return;
+}
 
 ONZflags get_flags(int address){
   ONZflags flags;
-  flags.of   = (address&0b10000000000) == 0b10000000000;
+  flags.carry   = (address&0b10000000000) == 0b10000000000;
   flags.neg  = (address&0b01000000000) == 0b01000000000;
   flags.zero = (address&0b00100000000) == 0b00100000000;
 
@@ -186,8 +200,8 @@ int get_instruction(int address){
   return instruction;
 }
 
-void NOP(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
+void NOP(uint16_t buff[8],ONZflags flags){  //No operation
+  buff[0] = BASE^ CO^MRI;
   buff[1] = BASE^ MO^II^CE;
   buff[2] = BASE;
   buff[3] = BASE;
@@ -197,74 +211,19 @@ void NOP(uint16_t buff[8],ONZflags flags){
   buff[7] = BASE;
   return;
 }
-void LDA(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
+void LDA(uint16_t buff[8],ONZflags flags){  //Load into regA
+  buff[0] = BASE^ CO^MRI;
   buff[1] = BASE^ MO^II^CE;
   buff[2] = BASE^ IO^MRI;
   buff[3] = BASE^ MO^AI;
-  buff[4] = BASE;
+  buff[4] = BASE^ SE^FI;
   buff[5] = BASE;
   buff[6] = BASE;
   buff[7] = BASE;
   return;
 }
-void ADD(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
-  buff[1] = BASE^ MO^II^CE;
-  buff[2] = BASE^ IO^MRI;
-  buff[3] = BASE^ MO^BI;
-  buff[4] = BASE^ EO^AI^FI;
-  buff[5] = BASE;
-  buff[6] = BASE;
-  buff[7] = BASE;
-  return;
-}
-void SUB(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
-  buff[1] = BASE^ MO^II^CE;
-  buff[2] = BASE^ IO^MRI;
-  buff[3] = BASE^ MO^BI;
-  buff[4] = BASE^ EO^AI^SE^FI;
-  buff[5] = BASE;
-  buff[6] = BASE;
-  buff[7] = BASE;
-  return;
-}
-void STA(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
-  buff[1] = BASE^ MO^II^CE;
-  buff[2] = BASE^ IO^MRI;
-  buff[3] = BASE^ AO^MI;
-  buff[4] = BASE;
-  buff[5] = BASE;
-  buff[6] = BASE;
-  buff[7] = BASE;
-  return;
-}
-void LDAI(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
-  buff[1] = BASE^ MO^II^CE;
-  buff[2] = BASE^ IO^AI;
-  buff[3] = BASE;
-  buff[4] = BASE;
-  buff[5] = BASE;
-  buff[6] = BASE;
-  buff[7] = BASE;
-  return;
-}
-void JMP(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
-  buff[1] = BASE^ MO^II^CE;
-  buff[2] = BASE^ IO^J;
-  buff[3] = BASE;
-  buff[4] = BASE;
-  buff[5] = BASE;
-  buff[6] = BASE;
-  buff[7] = BASE;
-  return;
-}
-void COMP(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
+void LDB(uint16_t buff[8],ONZflags flags){  //Load into regB
+  buff[0] = BASE^ CO^MRI;
   buff[1] = BASE^ MO^II^CE;
   buff[2] = BASE^ IO^MRI;
   buff[3] = BASE^ MO^BI;
@@ -274,32 +233,152 @@ void COMP(uint16_t buff[8],ONZflags flags){
   buff[7] = BASE;
   return;
 }
-void JO(uint16_t buff[8],ONZflags flags){
-  if(flags.of){
-    JMP(buff,flags);
-  }else{
-    NOP(buff,flags);
-  }
+void LDAI(uint16_t buff[8],ONZflags flags){ //Load 4bits into regA
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ IO^AI;
+  buff[3] = BASE^ SE^FI;
+  buff[4] = BASE;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
   return;
 }
-void JN(uint16_t buff[8],ONZflags flags){
-  if(flags.neg){
-    JMP(buff,flags);
-  }else{
-    NOP(buff,flags);
-  }
+void LDBI(uint16_t buff[8],ONZflags flags){ //Load 4bits into regB
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ IO^BI;
+  buff[3] = BASE^ SE^FI;
+  buff[4] = BASE;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
   return;
 }
-void JZ(uint16_t buff[8],ONZflags flags){
-  if(flags.zero){
-    JMP(buff,flags);
-  }else{
-    NOP(buff,flags);
-  }
+void STA(uint16_t buff[8],ONZflags flags){  //Store regA
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ IO^MRI;
+  buff[3] = BASE^ AO^MI;
+  buff[4] = BASE;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
   return;
 }
-void OUT(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
+void ADD(uint16_t buff[8],ONZflags flags){  //Add to regA
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ IO^MRI;
+  buff[3] = BASE^ MO^BI;
+  buff[4] = BASE^ EO^AI^FI;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
+  return;
+}
+void SUB(uint16_t buff[8],ONZflags flags){  //Subtract from regA
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ IO^MRI;
+  buff[3] = BASE^ MO^BI;
+  buff[4] = BASE^ EO^AI^SE^FI;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
+  return;
+}
+void SUM(uint16_t buff[8],ONZflags flags){  //Sum and store to memory
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ CO^MRI;       //Process the next instruction as a number.
+  buff[3] = BASE^ MO^BI^CE;
+  buff[4] = BASE^ IO^MRI;
+  buff[5] = BASE^ MO^AI;
+  buff[6] = BASE^ EO^MI^FI;     //Store sum into the given adress. Register A in not updated.
+  buff[7] = BASE;
+  return;
+}
+void JMP(uint16_t buff[8],ONZflags flags){  //Jump execution to address
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ IO^J;
+  buff[3] = BASE;
+  buff[4] = BASE;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
+  return;
+}
+void JC(uint16_t buff[8],ONZflags flags){   //Jump if carry flag is set
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  if(flags.carry){buff[2] = BASE^ IO^J;}else{buff[2] = BASE;}
+  buff[3] = BASE;
+  buff[4] = BASE;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
+  return;
+}
+void JN(uint16_t buff[8],ONZflags flags){   //Jump if negative flag is set
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  if(flags.neg){buff[2] = BASE^ IO^J;}else{buff[2] = BASE;}
+  buff[3] = BASE;
+  buff[4] = BASE;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
+  return;
+}
+void JZ(uint16_t buff[8],ONZflags flags){   //Jump if zero flag is set
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  if(flags.zero){buff[2] = BASE^ IO^J;}else{buff[2] = BASE;}
+  buff[3] = BASE;
+  buff[4] = BASE;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
+  return;
+}
+void LOOP(uint16_t buff[8],ONZflags flags){ //Jump execution i times
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ CO^MRI^BI;    //We have to use the counter and regB to eventually decrement i
+  buff[3] = BASE^ MO^AI^CE;     //Next would be instruction holds i
+  buff[4] = BASE^ EO^AI;       
+  buff[5] = BASE^ CO^BI;        
+  buff[6] = BASE^ EO^MI^SE^FI;  //i-- is stored. regA does not get decremented.
+                                //EO^MI^AI wont work since memory listens for too long. It will store (A-2*B) into memory.
+  if(flags.zero){buff[7] = BASE;} else{buff[7] = BASE^ IO^J;}
+  return;
+}
+void COPY(uint16_t buff[8],ONZflags flags){ //Load into regA AND copy elsewhere into memory
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ CO^MRI;       //Process the next instruction as a number. 
+  buff[3] = BASE^ MO^AI^CE;
+  buff[4] = BASE^ IO^MRI;
+  buff[5] = BASE^ AO^MI;
+  buff[6] = BASE;
+  buff[7] = BASE;
+  return;
+}
+void OUT(uint16_t buff[8],ONZflags flags){  //Send to display from meory
+  buff[0] = BASE^ CO^MRI;
+  buff[1] = BASE^ MO^II^CE;
+  buff[2] = BASE^ IO^MRI;
+  buff[3] = BASE^ MO^DI;
+  buff[4] = BASE;
+  buff[5] = BASE;
+  buff[6] = BASE;
+  buff[7] = BASE;
+  return;
+}
+void OUTA(uint16_t buff[8],ONZflags flags){ //Send regA to display
+  buff[0] = BASE^ CO^MRI;
   buff[1] = BASE^ MO^II^CE;
   buff[2] = BASE^ AO^DI;
   buff[3] = BASE;
@@ -309,8 +388,8 @@ void OUT(uint16_t buff[8],ONZflags flags){
   buff[7] = BASE;
   return;
 }
-void HALT(uint16_t buff[8],ONZflags flags){
-  buff[0] = BASE^ MRI^CO;
+void HALT(uint16_t buff[8],ONZflags flags){ //Halt execution
+  buff[0] = BASE^ CO^MRI;
   buff[1] = BASE^ MO^II^CE;
   buff[2] = BASE^ HLT;
   buff[3] = BASE;
@@ -324,10 +403,10 @@ void HALT(uint16_t buff[8],ONZflags flags){
 typedef void (*InstructionSet)(uint16_t[8],ONZflags);
 
 InstructionSet instructions[16]{
-  &NOP,  &LDA,  &ADD,  &SUB,
-  &STA,  &LDAI, &JMP,  &COMP,
-  &JO ,  &JN ,  &JZ ,  &NOP,
-  &NOP,  &NOP,  &OUT,  &HALT
+  &NOP,  &LDA,  &LDB,  &STA,
+  &ADD,  &SUB,  &SUM,  &JMP,
+  &JC ,  &JN , &JZ ,  &LOOP,
+  &COPY, &OUT,  &OUTA, &HALT
 };
 
 void write_EEPROM_instructions(){
@@ -340,6 +419,7 @@ void write_EEPROM_instructions(){
     inst = get_instruction(i);
     instructions[inst](buff,flags);
     encode_intruction(i,buff);
+    
   }
   return;
 }
@@ -353,12 +433,14 @@ void setup() {
   delayMicroseconds(10);
   
   Serial.begin(9600);
+
+  Serial.println("starting");
   
   write_EEPROM_instructions();
 
-  printContents();
+  //printContents();
 
-  Serial.print("done");
+  Serial.println("done");
 }
 
 void loop() {
